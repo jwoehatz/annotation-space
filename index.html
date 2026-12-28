@@ -123,6 +123,12 @@
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#c3c9d2;margin-right:5px}
   .dot.on{background:var(--ok)}
   .dot.dirty{background:#e0a800}
+  /* local autosave */
+  .save-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0 0}
+  .save-path{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted);
+    background:#f6f7f9;border:1px solid var(--line);border-radius:6px;padding:4px 8px;
+    max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .save-path.set{color:var(--ink);background:#eef7f1;border-color:#cfe8d8}
 </style>
 </head>
 <body>
@@ -138,9 +144,15 @@
       <button class="ak-button" id="themesBtn">Themes</button>
       <button class="ak-button" id="exportDataBtn" disabled>Export annotations</button>
       <button class="ak-button" id="exportThemesBtn" disabled>Export themes</button>
+      <button class="ak-button primary" id="autosaveBtn"><span class="dot" id="autosaveDot"></span>Autosave to file</button>
       <button class="ak-button" id="syncBtn"><span class="dot" id="syncDot"></span>Sync</button>
       <span class="ak-badge" id="statBadge">0 records</span>
       <span class="ak-badge" id="axisBadge" title="A: matter-of-fact · B: leaves room for possibility">A 0 · B 0 · A∧B 0</span>
+    </div>
+    <div class="save-row" id="saveRow" style="display:none">
+      <span class="save-path" id="savePath">no file chosen</span>
+      <button class="ak-button" id="saveNowBtn">Save now</button>
+      <button class="ak-button" id="saveForgetBtn">Stop autosaving</button>
     </div>
     <div class="statbar" id="statbar"></div>
   </div>
@@ -269,7 +281,7 @@ const TONES = ["matter-of-fact","humorous","wistful","philosophical","gruff","te
 
 /* ---------- boot: empty until the user loads a data file ---------- */
 document.getElementById("qlist").innerHTML =
-  '<div class="ak-empty">No data loaded yet.<br>Click <b>Load annotations</b> and pick a <code>.jsonl</code>, <code>.json</code>, <code>.csv</code> or <code>.zip</code> file — or just <b>drag a zip onto this page</b>.<br><br>Expected fields: <code>id, quote, season, episode, ep_title, scene, speaker, tone, themes, addressee, usable_when, type, notes, muted, mof, open</code> — extra/missing fields are tolerated.</div>';
+  '<div class="ak-empty">No data loaded yet.<br>Click <b>Load annotations</b> and pick a <code>.jsonl</code>, <code>.json</code>, <code>.csv</code> or <code>.zip</code> file — or just <b>drag a zip onto this page</b>.<br><br>Then click <b>Autosave to file</b> once: every edit after that is written straight to that file on your disk. Put the file in iCloud Drive, Dropbox, or OneDrive and it syncs to your other machines for free.<br><br>Expected fields: <code>id, quote, season, episode, ep_title, scene, speaker, tone, themes, addressee, usable_when, type, notes, muted, mof, open</code> — extra/missing fields are tolerated.</div>';
 document.getElementById("listMeta").textContent = "no data";
 
 function loadData(text, name){
@@ -710,6 +722,177 @@ function openExportThemes(){
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function escAttr(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
+/* ================= local file autosave (no account, no token) =================
+   Uses the File System Access API: you pick a file once, the browser remembers the
+   handle, and every edit writes straight to that file on disk. If the file lives in
+   iCloud Drive / Dropbox / OneDrive, the OS syncs it for you. */
+const FS_SUPPORTED = typeof window.showSaveFilePicker === "function";
+const autosave = {
+  handle: null,
+  name: "",
+  timer: null,
+  dirty: false,
+  writing: false,
+  lastWrite: null,
+  error: "",
+};
+
+/* --- IndexedDB: persist the file handle across sessions --- */
+function idbOpen(){
+  return new Promise((res, rej)=>{
+    const r = indexedDB.open("annotationSpace", 1);
+    r.onupgradeneeded = ()=>{ r.result.createObjectStore("handles"); };
+    r.onsuccess = ()=>res(r.result);
+    r.onerror = ()=>rej(r.error);
+  });
+}
+async function idbSet(key, val){
+  const db = await idbOpen();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction("handles", "readwrite");
+    tx.objectStore("handles").put(val, key);
+    tx.oncomplete = ()=>res(true);
+    tx.onerror = ()=>rej(tx.error);
+  });
+}
+async function idbGet(key){
+  const db = await idbOpen();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction("handles", "readonly");
+    const q = tx.objectStore("handles").get(key);
+    q.onsuccess = ()=>res(q.result || null);
+    q.onerror = ()=>rej(q.error);
+  });
+}
+async function idbDel(key){
+  const db = await idbOpen();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction("handles", "readwrite");
+    tx.objectStore("handles").delete(key);
+    tx.oncomplete = ()=>res(true);
+    tx.onerror = ()=>rej(tx.error);
+  });
+}
+
+function autosaveSupported(){ return FS_SUPPORTED; }
+
+function updateAutosaveUI(){
+  const dot = document.getElementById("autosaveDot");
+  const row = document.getElementById("saveRow");
+  const path = document.getElementById("savePath");
+  const btn = document.getElementById("autosaveBtn");
+  if(!dot) return;
+  const on = !!autosave.handle;
+  dot.className = "dot" + (on ? (autosave.dirty ? " dirty" : " on") : "");
+  dot.title = on ? (autosave.dirty ? "unsaved changes" : "saved to file") : "not autosaving";
+  row.style.display = on ? "flex" : "none";
+  if(on){
+    path.textContent = autosave.name || "file";
+    path.className = "save-path set";
+    path.title = autosave.name || "";
+    btn.textContent = "";
+    btn.appendChild(dot);
+    btn.appendChild(document.createTextNode("Autosaving"));
+  }else{
+    btn.textContent = "";
+    btn.appendChild(dot);
+    btn.appendChild(document.createTextNode("Autosave to file"));
+  }
+}
+
+/* the file contents = the same sparse annotation payload the GitHub sync uses */
+function autosaveText(){
+  return JSON.stringify(buildPayload(), null, 1);
+}
+
+async function writeToFile(){
+  if(!autosave.handle || autosave.writing) return;
+  autosave.writing = true;
+  try{
+    // re-request permission if the browser dropped it (happens after a reload)
+    let perm = await autosave.handle.queryPermission({ mode:"readwrite" });
+    if(perm !== "granted"){
+      perm = await autosave.handle.requestPermission({ mode:"readwrite" });
+    }
+    if(perm !== "granted") throw new Error("permission to write the file was denied");
+    const w = await autosave.handle.createWritable();
+    await w.write(autosaveText());
+    await w.close();
+    autosave.dirty = false;
+    autosave.lastWrite = new Date();
+    autosave.error = "";
+    updateAutosaveUI();
+  }catch(e){
+    autosave.error = e.message;
+    updateAutosaveUI();
+    setStatus("Autosave failed: "+e.message, "err");
+  }finally{
+    autosave.writing = false;
+  }
+}
+
+function scheduleAutosave(){
+  if(!autosave.handle) return;
+  clearTimeout(autosave.timer);
+  autosave.timer = setTimeout(writeToFile, 1200);
+}
+
+async function chooseAutosaveFile(){
+  if(!FS_SUPPORTED){
+    setStatus("This browser can't autosave to a file. Chrome, Edge, or Brave can. Use Export instead.", "err");
+    return;
+  }
+  try{
+    const handle = await window.showSaveFilePicker({
+      suggestedName: (state.dataName ? state.dataName.replace(/\.[^.]+$/,"") : "annotations") + "-annotations.json",
+      types: [{ description:"Annotation data", accept:{ "application/json":[".json"] } }],
+    });
+    autosave.handle = handle;
+    autosave.name = handle.name;
+    await idbSet("autosaveFile", handle);
+    updateAutosaveUI();
+    await writeToFile();
+    setStatus("Autosaving to "+handle.name+"\nEvery edit is written to that file. Put it in iCloud Drive, Dropbox, or OneDrive and it syncs everywhere.", "ok");
+  }catch(e){
+    if(e.name === "AbortError") return;   // user cancelled the picker
+    setStatus("Could not set up autosave: "+e.message, "err");
+  }
+}
+
+async function restoreAutosaveHandle(){
+  if(!FS_SUPPORTED) return;
+  try{
+    const handle = await idbGet("autosaveFile");
+    if(!handle) return;
+    // verify we still have (or can get) permission without prompting on load
+    const perm = await handle.queryPermission({ mode:"readwrite" });
+    autosave.handle = handle;
+    autosave.name = handle.name;
+    updateAutosaveUI();
+    if(perm === "granted"){
+      setStatus("Autosaving to "+handle.name+" (restored)", "ok");
+    }else{
+      setStatus("Autosave file "+handle.name+" is remembered — click Save now to re-grant permission.", "");
+    }
+  }catch(e){ /* ignore */ }
+}
+
+async function stopAutosave(){
+  autosave.handle = null;
+  autosave.name = "";
+  autosave.dirty = false;
+  clearTimeout(autosave.timer);
+  try{ await idbDel("autosaveFile"); }catch(e){}
+  updateAutosaveUI();
+  setStatus("Autosave stopped. Use Export to save a copy.", "");
+}
+
+document.getElementById("autosaveBtn").addEventListener("click",()=>{
+  if(autosave.handle){ writeToFile(); } else { chooseAutosaveFile(); }
+});
+document.getElementById("saveNowBtn").addEventListener("click",writeToFile);
+document.getElementById("saveForgetBtn").addEventListener("click",stopAutosave);
+
 /* ================= GitHub sync ================= */
 const SYNC_KEY = "annotationSpace.sync";
 /* Default datastore. Prefilled so a fresh browser only needs a token pasted in.
@@ -774,6 +957,11 @@ function markDirty(){
   sync.dirty = true;
   updateSyncDot();
   if(syncConfigured()) schedulePush();
+  if(autosave.handle){
+    autosave.dirty = true;
+    updateAutosaveUI();
+    scheduleAutosave();
+  }
 }
 function schedulePush(){
   clearTimeout(sync.timer);
@@ -1055,8 +1243,10 @@ document.getElementById("dataFile").addEventListener("change", async e=>{
 
 /* boot sync config */
 loadSyncCfg();
+updateAutosaveUI();
+restoreAutosaveHandle();
 window.addEventListener("beforeunload", e=>{
-  if(sync.dirty && syncConfigured()){
+  if((sync.dirty && syncConfigured()) || (autosave.dirty && autosave.handle)){
     e.preventDefault();
     e.returnValue = "";
   }
