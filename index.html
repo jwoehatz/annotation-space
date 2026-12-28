@@ -103,21 +103,42 @@
   .hidden{display:none!important}
   .statbar{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
   .statbar b{color:var(--ink)}
+  /* drop zone */
+  .dropzone{position:fixed;inset:0;z-index:80;background:rgba(47,111,237,.10);
+    border:3px dashed var(--accent);display:none;align-items:center;justify-content:center;
+    font-size:20px;font-weight:600;color:var(--accent);pointer-events:none}
+  .dropzone.on{display:flex}
+  /* sync */
+  .sync-row{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;padding:5px 0}
+  .sync-row label{font-size:12.5px;color:var(--muted)}
+  .sync-row input{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px}
+  .sync-note{font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0;
+    background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px}
+  .sync-note b{color:var(--ink)}
+  .sync-status{font-size:12.5px;margin-top:10px;padding:8px 10px;border-radius:8px;
+    background:#eef0f3;color:#4b5563;white-space:pre-wrap;word-break:break-word}
+  .sync-status.ok{background:#e3f6ec;color:var(--ok)}
+  .sync-status.err{background:#fbe9e9;color:var(--danger)}
+  .sync-status.busy{background:#e8effd;color:var(--accent)}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#c3c9d2;margin-right:5px}
+  .dot.on{background:var(--ok)}
+  .dot.dirty{background:#e0a800}
 </style>
 </head>
 <body>
 <div class="ak-app">
   <div class="ak-header">
     <h1>Annotation Space</h1>
-    <div class="sub">Load any quote/line corpus (.jsonl / .json / .csv), tag themes, tone, axes, notes, mute. Context pane shows surrounding lines from the same source.</div>
+    <div class="sub">Load any quote/line corpus (.jsonl / .json / .csv / .zip), tag themes, tone, axes, notes, mute. Context pane shows surrounding lines from the same source. Drop a zip anywhere on the page.</div>
     <div class="ak-toolbar">
-      <button class="ak-button primary" id="loadDataBtn">Load annotations (.jsonl / .csv)</button>
-      <input type="file" id="dataFile" accept=".jsonl,.json,.csv,.txt,.ndjson" class="hidden">
+      <button class="ak-button primary" id="loadDataBtn">Load annotations (.jsonl / .csv / .zip)</button>
+      <input type="file" id="dataFile" accept=".jsonl,.json,.csv,.txt,.ndjson,.zip" class="hidden">
       <button class="ak-button" id="loadThemesBtn">Load themes</button>
       <input type="file" id="themesFile" accept=".json,.jsonl,.csv,.txt" class="hidden">
       <button class="ak-button" id="themesBtn">Themes</button>
       <button class="ak-button" id="exportDataBtn" disabled>Export annotations</button>
       <button class="ak-button" id="exportThemesBtn" disabled>Export themes</button>
+      <button class="ak-button" id="syncBtn"><span class="dot" id="syncDot"></span>Sync</button>
       <span class="ak-badge" id="statBadge">0 records</span>
       <span class="ak-badge" id="axisBadge" title="A: matter-of-fact · B: leaves room for possibility">A 0 · B 0 · A∧B 0</span>
     </div>
@@ -166,6 +187,9 @@
   </div>
 </div>
 
+<!-- drop zone overlay -->
+<div class="dropzone" id="dropzone">Drop a .zip, .jsonl, .json or .csv to load</div>
+
 <!-- export modal -->
 <div class="modal" id="exportModal">
   <div class="modal-box">
@@ -201,6 +225,36 @@
   </div>
 </div>
 
+<!-- sync modal -->
+<div class="modal" id="syncModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span class="t">Sync to a private GitHub repo</span>
+      <button class="ak-button" id="closeSync">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin-top:0">Your annotations are saved to a <b>private</b> GitHub repo as a single JSON file. Only you (and anyone you invite) can read it. The token stays in this browser's localStorage — it is never sent anywhere except api.github.com.</p>
+      <div class="sync-row"><label>Repo</label><input id="syncRepo" placeholder="yourname/annotation-data"></div>
+      <div class="sync-row"><label>File path</label><input id="syncPath" placeholder="annotations.json"></div>
+      <div class="sync-row"><label>Branch</label><input id="syncBranch" placeholder="main"></div>
+      <div class="sync-row"><label>Token</label><input id="syncToken" type="password" placeholder="ghp_… (fine-grained, contents:write on that repo only)"></div>
+      <div class="sync-note">
+        <b>Setup (2 minutes):</b><br>
+        1. Create a <b>private</b> repo on GitHub, e.g. <code>annotation-data</code>.<br>
+        2. Create a fine-grained token: Settings → Developer settings → Personal access tokens → Fine-grained tokens. Scope it to <b>only that repo</b> with <b>Contents: Read and write</b>. Nothing else.<br>
+        3. Paste repo as <code>yourname/annotation-data</code>, path <code>annotations.json</code>, branch <code>main</code>, and the token.<br>
+        4. Press <b>Save &amp; test</b>, then <b>Push now</b>. After that, edits auto-push (debounced) while the tab is open.
+      </div>
+      <div class="sync-status" id="syncStatus">Not configured.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="ak-button" id="syncPullBtn">Pull from repo</button>
+      <button class="ak-button" id="syncTestBtn">Save &amp; test</button>
+      <button class="ak-button primary" id="syncPushBtn">Push now</button>
+    </div>
+  </div>
+</div>
+
 <script>
 /* ---------- state ---------- */
 const state = {
@@ -212,21 +266,22 @@ const AUTO_COLORS = ["#e6e2f0","#f5eccf","#d7e8dd","#dce8f7","#f3d9d9","#f7dce4"
   "#f0e6d2","#dbe4f0","#ececf5","#f5e3d2","#d8f0ec","#f0d8e8","#e8e8d8"];
 const TONES = ["matter-of-fact","humorous","wistful","philosophical","gruff","tender"];
 
-/* ---------- boot: fetch the corpus ---------- */
-/* boot: empty until the user loads a data file */
+/* ---------- boot: empty until the user loads a data file ---------- */
 document.getElementById("qlist").innerHTML =
-  '<div class="ak-empty">No data loaded yet.<br>Click <b>Load annotations</b> and pick a <code>.jsonl</code>, <code>.json</code> or <code>.csv</code> file.<br><br>Expected fields: <code>id, quote, season, episode, ep_title, scene, speaker, tone, themes, addressee, usable_when, type, notes, muted, mof, open</code> — extra/missing fields are tolerated.</div>';
+  '<div class="ak-empty">No data loaded yet.<br>Click <b>Load annotations</b> and pick a <code>.jsonl</code>, <code>.json</code>, <code>.csv</code> or <code>.zip</code> file — or just <b>drag a zip onto this page</b>.<br><br>Expected fields: <code>id, quote, season, episode, ep_title, scene, speaker, tone, themes, addressee, usable_when, type, notes, muted, mof, open</code> — extra/missing fields are tolerated.</div>';
 document.getElementById("listMeta").textContent = "no data";
 
 function loadData(text, name){
   const raw = parseRecords(text, name);
   state.records = raw.map((o,i)=>normalize(o,i));
+  state.dataName = name;
   buildEpisodeIndex();
   buildFilterOptions();
   applyFilters();
   updateStats();
   document.getElementById("exportDataBtn").disabled = false;
   document.getElementById("exportThemesBtn").disabled = false;
+  markDirty();
 }
 function parseRecords(text, name){
   const lower = name.toLowerCase();
@@ -238,6 +293,90 @@ function parseRecords(text, name){
     return Array.isArray(o) ? o : (o.records||o.quotes||o.data||[]);
   }
   return csvToObjects(text);
+}
+
+/* ---------- zip support (minimal, stored + deflate via DecompressionStream) ---------- */
+async function readZip(file){
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  // find End of Central Directory
+  let eocd = -1;
+  for(let i=buf.length-22; i>=0 && i>buf.length-66000; i--){
+    if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
+  }
+  if(eocd<0) throw new Error("not a zip (no end-of-central-directory)");
+  const count = dv.getUint16(eocd+10,true);
+  let off = dv.getUint32(eocd+16,true);
+  const entries = [];
+  for(let n=0;n<count;n++){
+    if(dv.getUint32(off,true)!==0x02014b50) break;
+    const method = dv.getUint16(off+10,true);
+    const csize  = dv.getUint32(off+20,true);
+    const usize  = dv.getUint32(off+24,true);
+    const nlen   = dv.getUint16(off+28,true);
+    const elen   = dv.getUint16(off+30,true);
+    const clen   = dv.getUint16(off+32,true);
+    const lho    = dv.getUint32(off+42,true);
+    const name   = new TextDecoder().decode(buf.subarray(off+46, off+46+nlen));
+    entries.push({name, method, csize, usize, lho});
+    off += 46 + nlen + elen + clen;
+  }
+  const files = [];
+  for(const e of entries){
+    if(e.name.endsWith("/")) continue;                       // directory
+    if(e.name.startsWith("__MACOSX/")) continue;             // mac cruft
+    if(/(^|\/)\._/.test(e.name)) continue;                   // resource forks
+    if(!/\.(jsonl|ndjson|json|csv|txt)$/i.test(e.name)) continue;
+    const lnameLen = dv.getUint16(e.lho+26,true);
+    const lextraLen = dv.getUint16(e.lho+28,true);
+    const start = e.lho + 30 + lnameLen + lextraLen;
+    const raw = buf.subarray(start, start + e.csize);
+    let data;
+    if(e.method === 0){
+      data = raw;
+    } else if(e.method === 8){
+      if(typeof DecompressionStream === "undefined")
+        throw new Error("this browser can't inflate zip entries; unzip and load the .jsonl directly");
+      const ds = new DecompressionStream("deflate-raw");
+      const stream = new Blob([raw]).stream().pipeThrough(ds);
+      data = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else {
+      continue; // unsupported method
+    }
+    files.push({name: e.name, text: new TextDecoder().decode(data)});
+  }
+  return files;
+}
+
+/* pick the best data file out of a zip: prefer jsonl with most lines, then json, then csv */
+function pickDataFile(files){
+  const score = f => {
+    const n = f.name.toLowerCase();
+    const lines = f.text.split(/\r?\n/).filter(l=>l.trim()).length;
+    let w = 0;
+    if(n.endsWith(".jsonl")||n.endsWith(".ndjson")) w = 3;
+    else if(n.endsWith(".json")) w = 2;
+    else if(n.endsWith(".csv")) w = 1;
+    else w = 0;
+    return w*1e6 + lines;
+  };
+  return files.slice().sort((a,b)=>score(b)-score(a))[0] || null;
+}
+
+async function loadFromFile(file){
+  const name = file.name || "data";
+  if(/\.zip$/i.test(name)){
+    setStatus("Reading zip…", "busy");
+    const files = await readZip(file);
+    if(!files.length) throw new Error("no .jsonl/.json/.csv found inside the zip");
+    const best = pickDataFile(files);
+    loadData(best.text, best.name);
+    setStatus("Loaded "+best.name+" from "+name+" ("+state.records.length+" records)", "ok");
+    return;
+  }
+  const text = await file.text();
+  loadData(text, name);
+  setStatus("Loaded "+name+" ("+state.records.length+" records)", "ok");
 }
 function csvToObjects(text){
   const rows = parseCSV(text);
@@ -371,18 +510,18 @@ function rowEl(q){
     top.appendChild(b); }
   const mof=document.createElement("button"); mof.className="axis-btn mof"+(q.mof?" on":"");
   mof.textContent="A mof"; mof.title="Axis A: matter-of-fact";
-  mof.addEventListener("click",ev=>{ ev.stopPropagation(); q.mof=!q.mof; mof.classList.toggle("on",q.mof); updateStats(); });
+  mof.addEventListener("click",ev=>{ ev.stopPropagation(); q.mof=!q.mof; mof.classList.toggle("on",q.mof); updateStats(); markDirty(); });
   top.appendChild(mof);
   const op=document.createElement("button"); op.className="axis-btn open"+(q.open?" on":"");
   op.textContent="B open"; op.title="Axis B: leaves room for possibility";
-  op.addEventListener("click",ev=>{ ev.stopPropagation(); q.open=!q.open; op.classList.toggle("on",q.open); updateStats(); });
+  op.addEventListener("click",ev=>{ ev.stopPropagation(); q.open=!q.open; op.classList.toggle("on",q.open); updateStats(); markDirty(); });
   top.appendChild(op);
   const nb=document.createElement("button"); nb.className="note-btn"+(q.notes?" on":""); nb.textContent="✎ note";
   nb.title="Add a note"; nb.addEventListener("click",ev=>{ ev.stopPropagation(); toggleNote(row,q); });
   top.appendChild(nb);
   const mb=document.createElement("button"); mb.className="note-btn"+(q.muted?" on":""); mb.textContent=q.muted?"muted":"mute";
   mb.title=q.muted?"Unmute this record":"Mute this record (exclude from use)";
-  mb.addEventListener("click",ev=>{ ev.stopPropagation(); q.muted=!q.muted; mb.textContent=q.muted?"muted":"mute"; mb.classList.toggle("on",q.muted); row.classList.toggle("muted",q.muted); updateStats(); });
+  mb.addEventListener("click",ev=>{ ev.stopPropagation(); q.muted=!q.muted; mb.textContent=q.muted?"muted":"mute"; mb.classList.toggle("on",q.muted); row.classList.toggle("muted",q.muted); updateStats(); markDirty(); });
   top.appendChild(mb);
   const qq=document.createElement("div"); qq.className="qquote";
   qq.innerHTML='<span class="qmark">“</span>'+esc(q.quote)+'<span class="qmark">”</span>';
@@ -394,7 +533,7 @@ function rowEl(q){
   themes.appendChild(add);
   const notes=document.createElement("div"); notes.className="qnotes"+(q.notes?"":" hidden");
   const ta=document.createElement("textarea"); ta.placeholder="Notes…"; ta.value=q.notes;
-  ta.addEventListener("input",()=>{ q.notes=ta.value; updateStats(); });
+  ta.addEventListener("input",()=>{ q.notes=ta.value; updateStats(); markDirty(); });
   ta.addEventListener("click",ev=>ev.stopPropagation());
   notes.appendChild(ta);
   row.appendChild(top); row.appendChild(qq); row.appendChild(themes); row.appendChild(notes);
@@ -406,6 +545,7 @@ function cycleTone(q,badge){
   q.tone=TONES[(cur+1)%TONES.length];
   badge.textContent=q.tone;
   buildFilterOptions();
+  markDirty();
 }
 function themeChip(t,q){
   const c=document.createElement("span"); c.className="chip";
@@ -416,7 +556,7 @@ function themeChip(t,q){
   c.addEventListener("click",ev=>{
     ev.stopPropagation();
     q.themes=q.themes.filter(x=>x!==t);
-    c.remove(); buildFilterOptions(); updateStats();
+    c.remove(); buildFilterOptions(); updateStats(); markDirty();
   });
   return c;
 }
@@ -431,7 +571,7 @@ function addThemeInline(container,q,addBtn){
         state.themes.push({name:v,color:AUTO_COLORS[state.themes.length%AUTO_COLORS.length]});
       container.insertBefore(themeChip(v,q),addBtn);
     }
-    inp.remove(); buildFilterOptions(); updateStats();
+    inp.remove(); buildFilterOptions(); updateStats(); markDirty();
   }
   inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter") commit(); if(ev.key==="Escape") inp.remove(); });
   inp.addEventListener("blur",commit);
@@ -498,7 +638,7 @@ document.getElementById("addThemeBtn").addEventListener("click",()=>{
   const name=document.getElementById("newThemeName").value.trim().toLowerCase();
   if(name && !state.themes.find(t=>t.name===name)){
     state.themes.push({name,color:document.getElementById("newThemeColor").value});
-    renderThemeManager(); buildFilterOptions();
+    renderThemeManager(); buildFilterOptions(); markDirty();
   }
   document.getElementById("newThemeName").value="";
 });
@@ -511,14 +651,14 @@ function renderThemeManager(){
     nm.addEventListener("change",()=>{
       const old=t.name; t.name=nm.value.trim().toLowerCase();
       state.records.forEach(q=>{ q.themes=q.themes.map(x=>x===old?t.name:x); });
-      buildFilterOptions(); renderTable();
+      buildFilterOptions(); renderTable(); markDirty();
     });
     const col=document.createElement("input"); col.type="color"; col.value=t.color;
-    col.addEventListener("change",()=>{ t.color=col.value; renderTable(); });
+    col.addEventListener("change",()=>{ t.color=col.value; renderTable(); markDirty(); });
     const del=document.createElement("button"); del.className="ak-button"; del.textContent="Remove";
     del.addEventListener("click",()=>{
       state.records.forEach(q=>{ q.themes=q.themes.filter(x=>x!==t.name); });
-      state.themes.splice(i,1); renderThemeManager(); buildFilterOptions(); renderTable(); updateStats();
+      state.themes.splice(i,1); renderThemeManager(); buildFilterOptions(); renderTable(); updateStats(); markDirty();
     });
     row.appendChild(nm); row.appendChild(col); row.appendChild(del);
     box.appendChild(row);
@@ -527,11 +667,6 @@ function renderThemeManager(){
 
 /* ---------- load / export ---------- */
 document.getElementById("loadDataBtn").addEventListener("click",()=>document.getElementById("dataFile").click());
-document.getElementById("dataFile").addEventListener("change",e=>{
-  const f=e.target.files[0]; if(!f) return;
-  f.text().then(t=>loadData(t,f.name));
-  e.target.value="";
-});
 document.getElementById("loadThemesBtn").addEventListener("click",()=>document.getElementById("themesFile").click());
 document.getElementById("themesFile").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
@@ -573,6 +708,344 @@ function openExportThemes(){
 /* ---------- util ---------- */
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function escAttr(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+
+/* ================= GitHub sync ================= */
+const SYNC_KEY = "annotationSpace.sync";
+const sync = {
+  cfg: { repo:"", path:"annotations.json", branch:"main", token:"" },
+  sha: null,          // blob sha of the file we last read/wrote
+  timer: null,
+  dirty: false,
+  busy: false,
+  lastError: "",
+};
+
+function loadSyncCfg(){
+  try{
+    const raw = localStorage.getItem(SYNC_KEY);
+    if(raw) Object.assign(sync.cfg, JSON.parse(raw));
+  }catch(e){}
+  document.getElementById("syncRepo").value = sync.cfg.repo;
+  document.getElementById("syncPath").value = sync.cfg.path;
+  document.getElementById("syncBranch").value = sync.cfg.branch;
+  document.getElementById("syncToken").value = sync.cfg.token;
+  updateSyncDot();
+}
+function saveSyncCfg(){
+  sync.cfg.repo   = document.getElementById("syncRepo").value.trim();
+  sync.cfg.path   = document.getElementById("syncPath").value.trim() || "annotations.json";
+  sync.cfg.branch = document.getElementById("syncBranch").value.trim() || "main";
+  sync.cfg.token  = document.getElementById("syncToken").value.trim();
+  localStorage.setItem(SYNC_KEY, JSON.stringify(sync.cfg));
+  updateSyncDot();
+}
+function syncConfigured(){
+  return !!(sync.cfg.repo && sync.cfg.token && sync.cfg.repo.includes("/"));
+}
+function updateSyncDot(){
+  const d = document.getElementById("syncDot");
+  if(!d) return;
+  d.className = "dot" + (syncConfigured() ? (sync.dirty ? " dirty" : " on") : "");
+  d.title = syncConfigured()
+    ? (sync.dirty ? "unsaved changes" : "synced")
+    : "sync not configured";
+}
+function setStatus(msg, kind){
+  const el = document.getElementById("syncStatus");
+  if(!el) return;
+  el.textContent = msg;
+  el.className = "sync-status" + (kind ? " "+kind : "");
+}
+function markDirty(){
+  sync.dirty = true;
+  updateSyncDot();
+  if(syncConfigured()) schedulePush();
+}
+function schedulePush(){
+  clearTimeout(sync.timer);
+  // Big corpora make big payloads; back off so rapid tagging doesn't spam commits.
+  const n = state.records.length;
+  const delay = n > 2000 ? 20000 : n > 500 ? 10000 : 4000;
+  sync.timer = setTimeout(()=>{ pushNow(true); }, delay);
+}
+
+/* payload = annotations only, keyed by record id. The corpus itself is never uploaded,
+   so commits stay small and the private repo holds only your tagging work. */
+function buildPayload(){
+  const ann = {};
+  state.records.forEach(q=>{
+    // sparse: store only fields that differ from the default, so payloads stay small
+    const a = {};
+    if(q.tone) a.t = q.tone;
+    if(q.themes && q.themes.length) a.th = q.themes;
+    if(q.addressee) a.ad = q.addressee;
+    if(q.usable_when) a.uw = q.usable_when;
+    if(q.type) a.ty = q.type;
+    if(q.notes) a.n = q.notes;
+    if(q.muted) a.m = 1;
+    if(q.mof) a.a = 1;
+    if(q.open) a.b = 1;
+    if(Object.keys(a).length) ann[q.id] = a;
+  });
+  return {
+    app: "annotation-space",
+    version: 2,
+    saved_at: new Date().toISOString(),
+    data_name: state.dataName || "",
+    record_count: state.records.length,
+    themes: state.themes,
+    annotations: ann,
+  };
+}
+
+/* apply a pulled payload onto whatever corpus is currently loaded */
+function applyPayload(obj){
+  if(!obj || typeof obj !== "object") throw new Error("remote file is not an annotation-space payload");
+  if(Array.isArray(obj.records)){          // v1 payload: full records
+    state.records = obj.records.map((o,i)=>normalize(o,i));
+    state.themes = Array.isArray(obj.themes) ? obj.themes : [];
+    state.dataName = obj.data_name || "remote";
+    return { mode:"full", applied: state.records.length };
+  }
+  const ann = obj.annotations || {};
+  if(!state.records.length)
+    throw new Error("load the corpus file first, then pull — this repo stores annotations only");
+  let applied = 0;
+  state.records.forEach(q=>{
+    const a = ann[q.id];
+    if(!a) return;
+    if(a.t) q.tone = a.t;
+    if(Array.isArray(a.th)) q.themes = a.th;
+    if(a.ad) q.addressee = a.ad;
+    if(a.uw) q.usable_when = a.uw;
+    if(a.ty) q.type = a.ty;
+    if(a.n) q.notes = a.n;
+    q.muted = !!a.m;
+    q.mof = !!a.a;
+    q.open = !!a.b;
+    applied++;
+  });
+  if(Array.isArray(obj.themes) && obj.themes.length) state.themes = obj.themes;
+  return { mode:"annotations", applied, total: Object.keys(ann).length };
+}
+
+function ghHeaders(){
+  return {
+    "Authorization": "Bearer " + sync.cfg.token,
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+}
+function ghUrl(){
+  const p = sync.cfg.path.split("/").map(encodeURIComponent).join("/");
+  return "https://api.github.com/repos/"+sync.cfg.repo+"/contents/"+p;
+}
+
+async function ghGet(){
+  const bust = "&_=" + Date.now();
+  const r = await fetch(ghUrl()+"?ref="+encodeURIComponent(sync.cfg.branch)+bust,
+    { headers: ghHeaders(), cache: "no-store" });
+  if(r.status === 404) return null;
+  if(!r.ok) throw new Error("GET "+r.status+" "+(await r.text()).slice(0,200));
+  const meta = await r.json();
+  // Files >1MB come back with content:"" and encoding:"none" — refetch as raw.
+  if(meta.encoding === "none" || !meta.content){
+    const raw = await fetch(ghUrl()+"?ref="+encodeURIComponent(sync.cfg.branch)+bust, {
+      headers: Object.assign({}, ghHeaders(), { "Accept": "application/vnd.github.raw" }),
+      cache: "no-store",
+    });
+    if(!raw.ok) throw new Error("GET raw "+raw.status+" "+(await raw.text()).slice(0,200));
+    meta.content = b64encodeUtf8(await raw.text());
+    meta.encoding = "base64";
+  }
+  return meta;
+}
+async function ghPut(contentB64, message){
+  const body = {
+    message,
+    content: contentB64,
+    branch: sync.cfg.branch,
+  };
+  if(sync.sha) body.sha = sync.sha;
+  const r = await fetch(ghUrl(), {
+    method: "PUT",
+    headers: Object.assign({"Content-Type":"application/json"}, ghHeaders()),
+    body: JSON.stringify(body),
+  });
+  if(!r.ok) throw new Error("PUT "+r.status+" "+(await r.text()).slice(0,300));
+  return await r.json();
+}
+
+function b64encodeUtf8(str){
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  const chunk = 0x8000;
+  for(let i=0;i<bytes.length;i+=chunk){
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i+chunk));
+  }
+  return btoa(bin);
+}
+function b64decodeUtf8(b64){
+  const bin = atob(b64.replace(/\s/g,""));
+  const bytes = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+/* one operation at a time — push/pull/test share the remote file and its sha */
+let syncChain = Promise.resolve();
+function serialize(fn){
+  const run = syncChain.then(fn, fn);
+  syncChain = run.catch(()=>{});
+  return run;
+}
+
+async function pushNow(auto){
+  return serialize(()=>doPush(auto));
+}
+async function doPush(auto){
+  if(!syncConfigured()){ if(!auto) setStatus("Not configured — fill in repo and token first.", "err"); return; }
+  if(!state.records.length){ if(!auto) setStatus("Nothing to push — load a corpus first.", "err"); return; }
+  setStatus(auto ? "Auto-saving…" : "Pushing…", "busy");
+  try{
+    const payload = JSON.stringify(buildPayload());
+    const tagged = Object.keys(buildPayload().annotations||{}).length;
+    const msg = "annotations: "+tagged+" tagged @ "+new Date().toISOString();
+    let res;
+    for(let attempt=0; attempt<3; attempt++){
+      // always re-read the sha immediately before writing
+      const existing = await ghGet();
+      sync.sha = existing && existing.sha ? existing.sha : null;
+      try{
+        res = await ghPut(b64encodeUtf8(payload), msg);
+        break;
+      }catch(e){
+        // 409 = someone else wrote between our read and write; retry with fresh sha
+        if(attempt<2 && /409/.test(e.message)){ await new Promise(r=>setTimeout(r,600)); continue; }
+        throw e;
+      }
+    }
+    sync.sha = res && res.content && res.content.sha ? res.content.sha : sync.sha;
+    sync.dirty = false;
+    updateSyncDot();
+    setStatus("Saved to "+sync.cfg.repo+"/"+sync.cfg.path+"\n"+
+      tagged+" tagged of "+state.records.length+" records · "+new Date().toLocaleTimeString(), "ok");
+  }catch(e){
+    sync.lastError = e.message;
+    setStatus("Push failed: "+e.message, "err");
+  }
+}
+
+async function pullNow(){
+  return serialize(doPull);
+}
+async function doPull(){
+  if(!syncConfigured()){ setStatus("Not configured — fill in repo and token first.", "err"); return; }
+  setStatus("Pulling…", "busy");
+  try{
+    const existing = await ghGet();
+    if(!existing){ setStatus("No file at that path yet — push first.", "err"); return; }
+    sync.sha = existing.sha;
+    const obj = JSON.parse(b64decodeUtf8(existing.content));
+    const res = applyPayload(obj);
+    buildEpisodeIndex(); buildFilterOptions(); applyFilters(); updateStats();
+    document.getElementById("exportDataBtn").disabled = false;
+    document.getElementById("exportThemesBtn").disabled = false;
+    sync.dirty = false; updateSyncDot();
+    setStatus("Pulled from "+sync.cfg.repo+"\n"+
+      (res.mode==="full"
+        ? res.applied+" records restored"
+        : res.applied+" of "+res.total+" annotations applied to the loaded corpus")+
+      "\nsaved_at "+(obj.saved_at||"unknown"), "ok");
+  }catch(e){
+    setStatus("Pull failed: "+e.message, "err");
+  }
+}
+
+async function testSync(){
+  return serialize(doTest);
+}
+async function doTest(){
+  saveSyncCfg();
+  if(!syncConfigured()){ setStatus("Need repo (owner/name) and token.", "err"); return; }
+  setStatus("Testing…", "busy");
+  try{
+    const r = await fetch("https://api.github.com/repos/"+sync.cfg.repo, { headers: ghHeaders() });
+    if(!r.ok) throw new Error("repo check "+r.status+" "+(await r.text()).slice(0,200));
+    const repo = await r.json();
+    const existing = await ghGet();
+    sync.sha = existing && existing.sha ? existing.sha : null;
+    setStatus("OK — "+repo.full_name+" ("+(repo.private?"private":"PUBLIC — use a private repo!")+")\n"+
+      (existing ? "file exists, sha "+sync.sha.slice(0,8) : "file will be created on first push"), "ok");
+  }catch(e){
+    setStatus("Test failed: "+e.message, "err");
+  }
+}
+
+document.getElementById("syncBtn").addEventListener("click",()=>{
+  loadSyncCfg();
+  document.getElementById("syncModal").classList.add("open");
+});
+document.getElementById("closeSync").addEventListener("click",()=>document.getElementById("syncModal").classList.remove("open"));
+document.getElementById("syncModal").addEventListener("click",e=>{ if(e.target.id==="syncModal") e.target.classList.remove("open"); });
+document.getElementById("syncTestBtn").addEventListener("click",testSync);
+document.getElementById("syncPushBtn").addEventListener("click",()=>{ saveSyncCfg(); pushNow(false); });
+document.getElementById("syncPullBtn").addEventListener("click",()=>{ saveSyncCfg(); pullNow(); });
+["syncRepo","syncPath","syncBranch","syncToken"].forEach(id=>{
+  document.getElementById(id).addEventListener("change",saveSyncCfg);
+});
+
+/* ================= drag & drop ================= */
+(function(){
+  const dz = document.getElementById("dropzone");
+  let depth = 0;
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types||[]).includes("Files");
+  window.addEventListener("dragenter", e=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault(); depth++; dz.classList.add("on");
+  });
+  window.addEventListener("dragover", e=>{ if(hasFiles(e)){ e.preventDefault(); e.dataTransfer.dropEffect="copy"; } });
+  window.addEventListener("dragleave", e=>{
+    if(!hasFiles(e)) return;
+    depth = Math.max(0, depth-1);
+    if(depth===0) dz.classList.remove("on");
+  });
+  window.addEventListener("drop", async e=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; dz.classList.remove("on");
+    const file = e.dataTransfer.files[0];
+    if(!file) return;
+    try{
+      await loadFromFile(file);
+    }catch(err){
+      setStatus("Load failed: "+err.message, "err");
+      document.getElementById("qlist").innerHTML =
+        '<div class="ak-empty">Could not read that file: '+esc(err.message)+'</div>';
+    }
+  });
+})();
+
+/* wire the file input through the same loader (zip-aware) */
+document.getElementById("dataFile").addEventListener("change", async e=>{
+  const f = e.target.files[0];
+  e.target.value = "";
+  if(!f) return;
+  try{ await loadFromFile(f); }
+  catch(err){
+    setStatus("Load failed: "+err.message, "err");
+    document.getElementById("qlist").innerHTML =
+      '<div class="ak-empty">Could not read that file: '+esc(err.message)+'</div>';
+  }
+});
+
+/* boot sync config */
+loadSyncCfg();
+window.addEventListener("beforeunload", e=>{
+  if(sync.dirty && syncConfigured()){
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 </script>
 </body>
 </html>

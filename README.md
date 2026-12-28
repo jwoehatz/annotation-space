@@ -5,20 +5,44 @@ tone, custom axes, notes, and mute — with a context pane that shows each line 
 neighbors from the same source.
 
 **No accounts, no server, no tracking.** Everything runs in your browser; your data never
-leaves your machine.
+leaves your machine unless you explicitly sync it to your own private repo.
 
 ## Use it
 
-Open `index.html` in any browser (served over HTTP or from a local folder — see below), then:
+Open the page, then either **drag a `.zip` onto it** or click **Load annotations** and pick
+a `.jsonl`, `.json`, `.csv`, or `.zip`.
 
-1. **Load annotations** — pick a `.jsonl`, `.json`, or `.csv` file of records.
-2. Tag each record: click **+ theme** to add tags, click the tone badge to cycle tones,
+A zip is the easiest way to hand someone a corpus: drop the whole bundle and the tool finds
+the data file inside it (preferring the `.jsonl` with the most lines) and loads it. No
+unzipping, no picking files.
+
+Then:
+
+1. Tag each record: click **+ theme** to add tags, click the tone badge to cycle tones,
    toggle the custom axis buttons, add notes, or mute records you want to exclude.
-3. Filter by search, season, theme, tone, axis, or mute state.
-4. **Export annotations** — copy the JSONL out and save it. Re-load it next session to
-   continue where you left off.
+2. Filter by search, season, theme, tone, axis, or mute state.
+3. **Export annotations** — copy the JSONL out and save it. Re-load it next session.
 
 A `sample-data.jsonl` is included so you can try the flow immediately.
+
+## Sync to a private GitHub repo
+
+Annotations live in the tab until you export them. To make them survive closing the tab,
+click **Sync** and point it at a **private** GitHub repo:
+
+1. Create a private repo, e.g. `annotation-data`.
+2. Create a fine-grained token: Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens. Scope it to **only that repo** with **Contents: Read and write**.
+3. In the Sync dialog: repo `yourname/annotation-data`, path `annotations.json`, branch
+   `main`, paste the token. **Save & test**, then **Push now**.
+
+After that, every edit auto-saves (debounced — 4s for small corpora, up to 20s for large
+ones). **Pull from repo** restores your work on any machine.
+
+**Only your annotations are uploaded, never the corpus text.** The repo holds a small JSON
+file of tags, notes, and axis flags keyed by record id — so it stays small and contains
+none of the source material. The token is stored in this browser's localStorage and is
+only ever sent to `api.github.com`.
 
 ## Data format
 
@@ -35,11 +59,12 @@ One JSON object per line (JSONL). Recognized fields:
 | `muted` | boolean — excluded from use |
 | `mof`, `open` | custom boolean axes (rename to whatever your project needs) |
 
-Missing fields are tolerated; extra fields are preserved on export.
+Missing fields are tolerated; extra fields are preserved on export. The context pane groups
+by `episode`, falling back to `chapter`, then to a single bucket.
 
 ## Serving locally
 
-The Load button works from `file://` in most browsers. If yours blocks it:
+The Load button and drag-drop work from `file://` in most browsers. If yours blocks it:
 
 ```bash
 python3 -m http.server 8000
@@ -51,7 +76,9 @@ python3 -m http.server 8000
 - The two boolean axis buttons are labeled **A mof** / **B open** in this build — they're
   generic toggles; treat them as whatever two axes your project measures.
 - CSV import expects a header row; JSONL is the preferred round-trip format.
-- Everything is client-side: no network calls except reading the file you load.
+- Zip reading uses the browser's built-in `DecompressionStream` — no library, no CDN.
+- Everything is client-side: no network calls except reading the file you load and, if you
+  configure it, `api.github.com` for sync.
 
 ## License
 
