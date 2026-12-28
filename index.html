@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Annotation Space</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --panel:#ffffff; --line:#e3e6ea; --ink:#1c2026; --muted:#6b7280;
+    --accent:#2f6fed; --accent-soft:#e8effd; --danger:#d64545; --ok:#1e9e5a;
+    --mof:#1e9e5a; --open:#a259d9;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--ink);font-size:14px}
+  .ak-app{display:flex;flex-direction:column;height:100vh}
+  .ak-header{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;flex:0 0 auto}
+  .ak-header h1{font-size:17px;margin:0 0 2px}
+  .ak-header .sub{color:var(--muted);font-size:12.5px}
+  .ak-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .ak-button{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);
+    padding:7px 12px;border-radius:8px;font-size:13px;cursor:pointer;font-weight:500}
+  .ak-button:hover{border-color:#c9ced6;background:#fafbfc}
+  .ak-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .ak-button.primary:hover{background:#245cd0}
+  .ak-button:disabled{opacity:.5;cursor:not-allowed}
+  .ak-input,.ak-select{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);
+    padding:7px 10px;border-radius:8px;font-size:13px}
+  .ak-input:focus,.ak-select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+  .ak-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;
+    background:#eef0f3;color:#4b5563}
+  .ak-badge.ok{background:#e3f6ec;color:var(--ok)}
+  .ak-empty{color:var(--muted);text-align:center;padding:40px 16px;font-size:13.5px}
+  .ak-grid{display:grid;grid-template-columns:minmax(430px,1fr) minmax(380px,1.15fr);
+    gap:12px;padding:12px;flex:1 1 auto;min-height:0}
+  .ak-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .panel-head{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    justify-content:space-between;gap:8px;flex:0 0 auto}
+  .panel-head .t{font-weight:600;font-size:13.5px}
+  .panel-head .meta{color:var(--muted);font-size:12px}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  .filters .ak-input{flex:1 1 180px;min-width:140px}
+  .filters .ak-select{flex:0 0 auto}
+  .qlist{flex:1 1 auto;overflow:auto;min-height:0}
+  .qrow{border-bottom:1px solid var(--line);padding:9px 14px;cursor:pointer;transition:background .08s}
+  .qrow:hover{background:#f7f9fc}
+  .qrow.sel{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .qrow.muted{background:#fafbfc}
+  .qrow.muted .qquote{opacity:.45}
+  .qrow-top{display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
+  .qid{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.2px}
+  .qquote{font-size:13.5px;line-height:1.45;color:var(--ink)}
+  .qquote .qmark{color:var(--muted)}
+  .qthemes{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
+    font-size:11.5px;font-weight:600;border:1px solid transparent;cursor:pointer}
+  .chip .x{opacity:.55;font-weight:700;line-height:1}
+  .chip:hover .x{opacity:1}
+  .chip.add{border:1px dashed #c3c9d2;background:#fff;color:var(--muted);cursor:pointer}
+  .chip.add:hover{border-color:var(--accent);color:var(--accent)}
+  .theme-input{width:110px;padding:2px 8px;border-radius:999px;border:1px solid var(--accent);
+    font-size:11.5px;outline:none}
+  .qnotes{margin-top:6px}
+  .qnotes textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;
+    font-size:12.5px;font-family:inherit;resize:vertical;min-height:44px}
+  .note-btn{background:none;border:1px solid var(--line);border-radius:6px;color:var(--muted);
+    cursor:pointer;font-size:12px;padding:2px 7px}
+  .note-btn.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .axis-btn{background:none;border:1px solid var(--line);border-radius:6px;color:var(--muted);
+    cursor:pointer;font-size:12px;padding:2px 8px;font-weight:600}
+  .axis-btn.mof.on{color:var(--mof);border-color:var(--mof);background:#e3f6ec}
+  .axis-btn.open.on{color:var(--open);border-color:var(--open);background:#f3e8fb}
+  .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;
+    border-top:1px solid var(--line);flex:0 0 auto;font-size:12.5px;color:var(--muted)}
+  .pager .btns{display:flex;gap:6px}
+  /* context pane */
+  .ctx-scroll{flex:1 1 auto;overflow:auto;min-height:0;padding:12px 14px;background:#fafbfc}
+  .ctx-ep{font-weight:600;font-size:13.5px;margin-bottom:2px}
+  .ctx-scene{color:var(--muted);font-size:12px;margin-bottom:10px;font-style:italic}
+  .ctx-line{padding:5px 8px;border-radius:6px;font-size:13px;line-height:1.5;margin-bottom:2px;
+    color:#3a4149;white-space:pre-wrap}
+  .ctx-line.g{background:var(--accent-soft);color:var(--ink);font-weight:500}
+  .ctx-line.cur{outline:2px solid var(--accent)}
+  .ctx-none{color:var(--muted);text-align:center;padding:40px 16px;font-size:13px}
+  .modal{position:fixed;inset:0;background:rgba(15,20,30,.5);display:none;align-items:center;
+    justify-content:center;z-index:50;padding:20px}
+  .modal.open{display:flex}
+  .modal-box{background:var(--panel);border-radius:12px;max-width:720px;width:100%;max-height:85vh;
+    display:flex;flex-direction:column;overflow:hidden}
+  .modal-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    justify-content:space-between;gap:8px}
+  .modal-head .t{font-weight:600}
+  .modal-body{padding:14px 16px;overflow:auto;font-size:13px;line-height:1.5}
+  .modal-foot{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  textarea.export{width:100%;height:220px;border:1px solid var(--line);border-radius:8px;padding:8px;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  .theme-row{display:flex;align-items:center;gap:8px;padding:6px 0}
+  .theme-row input[type=text]{flex:1;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+  .theme-row input[type=color]{width:44px;height:34px;border:1px solid var(--line);border-radius:8px;
+    padding:2px;background:#fff;cursor:pointer}
+  .hidden{display:none!important}
+  .statbar{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+  .statbar b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="ak-app">
+  <div class="ak-header">
+    <h1>Annotation Space</h1>
+    <div class="sub">Load any quote/line corpus (.jsonl / .json / .csv), tag themes, tone, axes, notes, mute. Context pane shows surrounding lines from the same source.</div>
+    <div class="ak-toolbar">
+      <button class="ak-button primary" id="loadDataBtn">Load annotations (.jsonl / .csv)</button>
+      <input type="file" id="dataFile" accept=".jsonl,.json,.csv,.txt,.ndjson" class="hidden">
+      <button class="ak-button" id="loadThemesBtn">Load themes</button>
+      <input type="file" id="themesFile" accept=".json,.jsonl,.csv,.txt" class="hidden">
+      <button class="ak-button" id="themesBtn">Themes</button>
+      <button class="ak-button" id="exportDataBtn" disabled>Export annotations</button>
+      <button class="ak-button" id="exportThemesBtn" disabled>Export themes</button>
+      <span class="ak-badge" id="statBadge">0 records</span>
+      <span class="ak-badge" id="axisBadge" title="A: matter-of-fact · B: leaves room for possibility">A 0 · B 0 · A∧B 0</span>
+    </div>
+    <div class="statbar" id="statbar"></div>
+  </div>
+
+  <div class="ak-grid">
+    <div class="ak-panel">
+      <div class="panel-head">
+        <span class="t">Corpus</span>
+        <span class="meta" id="listMeta"></span>
+      </div>
+      <div class="filters">
+        <input class="ak-input" id="searchInput" placeholder="Search quote, notes…">
+        <select class="ak-select" id="seasonFilter"><option value="">All seasons</option></select>
+        <select class="ak-select" id="themeFilter"><option value="">All themes</option></select>
+        <select class="ak-select" id="toneFilter"><option value="">All tones</option></select>
+        <select class="ak-select" id="axisFilter">
+          <option value="">All lines</option>
+          <option value="mof">A: matter-of-fact</option>
+          <option value="open">B: leaves room</option>
+          <option value="both">A ∧ B (archetype)</option>
+          <option value="either">A ∨ B</option>
+        </select>
+        <select class="ak-select" id="muteFilter"><option value="">All</option><option value="unmuted">Unmuted</option><option value="muted">Muted</option></select>
+      </div>
+      <div class="qlist" id="qlist"></div>
+      <div class="pager">
+        <span id="pagerInfo"></span>
+        <span class="btns">
+          <button class="ak-button" id="prevBtn">‹ Prev</button>
+          <button class="ak-button" id="nextBtn">Next ›</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="ak-panel">
+      <div class="panel-head">
+        <span class="t">Episode context</span>
+        <span class="meta" id="ctxMeta">select a line</span>
+      </div>
+      <div class="ctx-scroll" id="ctxScroll">
+        <div class="ctx-none">Click a record to see it among its neighbors from the same source (grouped by <code>episode</code>, falling back to <code>chapter</code>).<br>The selected line is highlighted; same-group lines are tinted.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- export modal -->
+<div class="modal" id="exportModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span class="t" id="exportTitle">Export</span>
+      <button class="ak-button" id="closeModal">✕</button>
+    </div>
+    <div class="modal-body"><textarea class="export" id="exportText" readonly></textarea>
+      <p style="color:var(--muted);font-size:12px;margin:8px 0 0">Copy this and save it as a <code>.jsonl</code> file. Re-load it next session to continue where you left off.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="ak-button" id="selectAllBtn">Select all</button>
+      <button class="ak-button primary" id="copyBtn">Copy</button>
+    </div>
+  </div>
+</div>
+
+<!-- themes modal -->
+<div class="modal" id="themesModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span class="t">Themes</span>
+      <button class="ak-button" id="closeThemes">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="themeRows"></div>
+      <div class="theme-row">
+        <input type="text" id="newThemeName" placeholder="New theme name…">
+        <input type="color" id="newThemeColor" value="#e6e2f0">
+        <button class="ak-button" id="addThemeBtn">Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- state ---------- */
+const state = {
+  records: [], themes: [], byEpisode: {},
+  page: 0, perPage: 40, filtered: [], selectedId: null,
+  filters: { q:"", season:"", theme:"", tone:"", axis:"", mute:"" },
+};
+const AUTO_COLORS = ["#e6e2f0","#f5eccf","#d7e8dd","#dce8f7","#f3d9d9","#f7dce4","#e3ecd7",
+  "#f0e6d2","#dbe4f0","#ececf5","#f5e3d2","#d8f0ec","#f0d8e8","#e8e8d8"];
+const TONES = ["matter-of-fact","humorous","wistful","philosophical","gruff","tender"];
+
+/* ---------- boot: fetch the corpus ---------- */
+/* boot: empty until the user loads a data file */
+document.getElementById("qlist").innerHTML =
+  '<div class="ak-empty">No data loaded yet.<br>Click <b>Load annotations</b> and pick a <code>.jsonl</code>, <code>.json</code> or <code>.csv</code> file.<br><br>Expected fields: <code>id, quote, season, episode, ep_title, scene, speaker, tone, themes, addressee, usable_when, type, notes, muted, mof, open</code> — extra/missing fields are tolerated.</div>';
+document.getElementById("listMeta").textContent = "no data";
+
+function loadData(text, name){
+  const raw = parseRecords(text, name);
+  state.records = raw.map((o,i)=>normalize(o,i));
+  buildEpisodeIndex();
+  buildFilterOptions();
+  applyFilters();
+  updateStats();
+  document.getElementById("exportDataBtn").disabled = false;
+  document.getElementById("exportThemesBtn").disabled = false;
+}
+function parseRecords(text, name){
+  const lower = name.toLowerCase();
+  if(lower.endsWith(".jsonl")||lower.endsWith(".ndjson")||lower.endsWith(".txt")){
+    return text.split(/\r?\n/).filter(l=>l.trim()).map(l=>JSON.parse(l));
+  }
+  if(lower.endsWith(".json")){
+    const o = JSON.parse(text);
+    return Array.isArray(o) ? o : (o.records||o.quotes||o.data||[]);
+  }
+  return csvToObjects(text);
+}
+function csvToObjects(text){
+  const rows = parseCSV(text);
+  if(rows.length<2) return [];
+  const head = rows[0];
+  return rows.slice(1).filter(r=>r.length===head.length||r.some(c=>c!=="")).map(r=>{
+    const o={}; head.forEach((h,i)=>o[h.trim()]=r[i]??""); return o;
+  });
+}
+function parseCSV(text){
+  const out=[]; let row=[], cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; }
+      else cell+=c;
+    } else {
+      if(c==='"') q=true;
+      else if(c===","){ row.push(cell); cell=""; }
+      else if(c==="\n"){ row.push(cell); out.push(row); row=[]; cell=""; }
+      else if(c!=="\r") cell+=c;
+    }
+  }
+  if(cell!==""||row.length){ row.push(cell); out.push(row); }
+  return out;
+}
+function normalize(raw, i){
+  const themes = Array.isArray(raw.themes) ? raw.themes.slice() :
+    (typeof raw.themes==="string" && raw.themes ? JSON.parse(raw.themes) : []);
+  return {
+    id: Number(raw.id ?? i+1),
+    quote: String(raw.quote ?? raw.text ?? "").trim(),
+    season: Number(raw.season ?? 0),
+    episode: String(raw.episode ?? "").trim(),
+    ep_title: String(raw.ep_title ?? "").trim(),
+    scene: String(raw.scene ?? "").trim(),
+    speaker: String(raw.speaker ?? "").trim(),
+    tone: String(raw.tone ?? "").trim(),
+    themes,
+    addressee: String(raw.addressee ?? "").trim(),
+    usable_when: String(raw.usable_when ?? "").trim(),
+    type: String(raw.type ?? "").trim(),
+    notes: String(raw.notes ?? "").trim(),
+    muted: String(raw.muted).toLowerCase()==="true",
+    mof: String(raw.mof).toLowerCase()==="true" || raw.mof===true,
+    open: String(raw.open).toLowerCase()==="true" || raw.open===true,
+  };
+}
+function buildEpisodeIndex(){
+  state.byEpisode = {};
+  state.records.forEach(r=>{
+    const g = r.episode || r.chapter || "all";
+    (state.byEpisode[g] = state.byEpisode[g] || []).push(r);
+  });
+}
+
+/* ---------- filters ---------- */
+function buildFilterOptions(){
+  const seasons=[...new Set(state.records.map(r=>r.season))].sort((a,b)=>a-b);
+  const sel=document.getElementById("seasonFilter");
+  sel.innerHTML='<option value="">All seasons</option>'+seasons.map(s=>'<option>S'+String(s).padStart(2,"0")+'</option>').join("");
+  const themes=new Set(), tones=new Set();
+  state.records.forEach(r=>{ r.themes.forEach(t=>themes.add(t)); if(r.tone) tones.add(r.tone); });
+  fillSelect("themeFilter",[...themes].sort(),"All themes");
+  fillSelect("toneFilter",[...TONES].sort(),"All tones");
+}
+function fillSelect(id, vals, allLabel){
+  const sel=document.getElementById(id);
+  const cur=sel.value;
+  sel.innerHTML='<option value="">'+allLabel+'</option>'+vals.map(v=>'<option value="'+escAttr(v)+'">'+esc(v)+'</option>').join("");
+  sel.value=cur;
+}
+["searchInput","seasonFilter","themeFilter","toneFilter","axisFilter","muteFilter"].forEach(id=>{
+  document.getElementById(id).addEventListener("input",()=>{
+    state.filters={
+      q:document.getElementById("searchInput").value,
+      season:document.getElementById("seasonFilter").value,
+      theme:document.getElementById("themeFilter").value,
+      tone:document.getElementById("toneFilter").value,
+      axis:document.getElementById("axisFilter").value,
+      mute:document.getElementById("muteFilter").value,
+    };
+    state.page=0; applyFilters();
+  });
+});
+function applyFilters(){
+  const f=state.filters;
+  state.filtered=state.records.filter(q=>{
+    if(f.season && String(q.season).padStart(2,"0")!==f.season.slice(1)) return false;
+    if(f.theme && !q.themes.includes(f.theme)) return false;
+    if(f.tone && q.tone!==f.tone) return false;
+    if(f.axis==="mof" && !q.mof) return false;
+    if(f.axis==="open" && !q.open) return false;
+    if(f.axis==="both" && !(q.mof&&q.open)) return false;
+    if(f.axis==="either" && !(q.mof||q.open)) return false;
+    if(f.mute==="muted" && !q.muted) return false;
+    if(f.mute==="unmuted" && q.muted) return false;
+    if(f.q && !(q.quote+" "+q.notes+" "+q.usable_when).toLowerCase().includes(f.q.toLowerCase())) return false;
+    return true;
+  });
+  renderTable();
+}
+
+/* ---------- table ---------- */
+function renderTable(){
+  const list=document.getElementById("qlist");
+  list.innerHTML="";
+  if(!state.filtered.length){
+    list.innerHTML='<div class="ak-empty">No records match the filters.</div>';
+  }
+  const start=state.page*state.perPage;
+  const slice=state.filtered.slice(start,start+state.perPage);
+  slice.forEach(q=>list.appendChild(rowEl(q)));
+  const pages=Math.max(1,Math.ceil(state.filtered.length/state.perPage));
+  document.getElementById("pagerInfo").textContent=
+    (state.filtered.length? start+1:0)+"–"+Math.min(start+state.perPage,state.filtered.length)
+    +" of "+state.filtered.length+" · page "+(state.page+1)+"/"+pages;
+  document.getElementById("listMeta").textContent=state.records.length+" records loaded";
+}
+function rowEl(q){
+  const row=document.createElement("div");
+  row.className="qrow"+(q.id===state.selectedId?" sel":"")+(q.muted?" muted":"");
+  row.dataset.id=q.id;
+  const top=document.createElement("div"); top.className="qrow-top";
+  const qid=document.createElement("span"); qid.className="qid";
+  qid.textContent="#"+q.id+" · "+q.episode+(q.ep_title?" "+q.ep_title:"");
+  top.appendChild(qid);
+  if(q.tone){ const b=document.createElement("span"); b.className="ak-badge"; b.textContent=q.tone;
+    b.title="Click to change tone"; b.style.cursor="pointer";
+    b.addEventListener("click",ev=>{ ev.stopPropagation(); cycleTone(q,b); });
+    top.appendChild(b); }
+  const mof=document.createElement("button"); mof.className="axis-btn mof"+(q.mof?" on":"");
+  mof.textContent="A mof"; mof.title="Axis A: matter-of-fact";
+  mof.addEventListener("click",ev=>{ ev.stopPropagation(); q.mof=!q.mof; mof.classList.toggle("on",q.mof); updateStats(); });
+  top.appendChild(mof);
+  const op=document.createElement("button"); op.className="axis-btn open"+(q.open?" on":"");
+  op.textContent="B open"; op.title="Axis B: leaves room for possibility";
+  op.addEventListener("click",ev=>{ ev.stopPropagation(); q.open=!q.open; op.classList.toggle("on",q.open); updateStats(); });
+  top.appendChild(op);
+  const nb=document.createElement("button"); nb.className="note-btn"+(q.notes?" on":""); nb.textContent="✎ note";
+  nb.title="Add a note"; nb.addEventListener("click",ev=>{ ev.stopPropagation(); toggleNote(row,q); });
+  top.appendChild(nb);
+  const mb=document.createElement("button"); mb.className="note-btn"+(q.muted?" on":""); mb.textContent=q.muted?"muted":"mute";
+  mb.title=q.muted?"Unmute this record":"Mute this record (exclude from use)";
+  mb.addEventListener("click",ev=>{ ev.stopPropagation(); q.muted=!q.muted; mb.textContent=q.muted?"muted":"mute"; mb.classList.toggle("on",q.muted); row.classList.toggle("muted",q.muted); updateStats(); });
+  top.appendChild(mb);
+  const qq=document.createElement("div"); qq.className="qquote";
+  qq.innerHTML='<span class="qmark">“</span>'+esc(q.quote)+'<span class="qmark">”</span>';
+  qq.title=q.quote;
+  const themes=document.createElement("div"); themes.className="qthemes";
+  q.themes.forEach(t=>themes.appendChild(themeChip(t,q)));
+  const add=document.createElement("button"); add.className="chip add"; add.textContent="+ theme";
+  add.addEventListener("click",ev=>{ ev.stopPropagation(); addThemeInline(themes,q,add); });
+  themes.appendChild(add);
+  const notes=document.createElement("div"); notes.className="qnotes"+(q.notes?"":" hidden");
+  const ta=document.createElement("textarea"); ta.placeholder="Notes…"; ta.value=q.notes;
+  ta.addEventListener("input",()=>{ q.notes=ta.value; updateStats(); });
+  ta.addEventListener("click",ev=>ev.stopPropagation());
+  notes.appendChild(ta);
+  row.appendChild(top); row.appendChild(qq); row.appendChild(themes); row.appendChild(notes);
+  row.addEventListener("click",()=>{ selectQuote(q.id); });
+  return row;
+}
+function cycleTone(q,badge){
+  const cur=TONES.indexOf(q.tone);
+  q.tone=TONES[(cur+1)%TONES.length];
+  badge.textContent=q.tone;
+  buildFilterOptions();
+}
+function themeChip(t,q){
+  const c=document.createElement("span"); c.className="chip";
+  const th=state.themes.find(x=>x.name===t);
+  c.style.background=th?th.color:"#eef0f3";
+  c.innerHTML=esc(t)+' <span class="x">×</span>';
+  c.title="Click to remove";
+  c.addEventListener("click",ev=>{
+    ev.stopPropagation();
+    q.themes=q.themes.filter(x=>x!==t);
+    c.remove(); buildFilterOptions(); updateStats();
+  });
+  return c;
+}
+function addThemeInline(container,q,addBtn){
+  const inp=document.createElement("input"); inp.className="theme-input"; inp.placeholder="theme…";
+  container.insertBefore(inp,addBtn); inp.focus();
+  function commit(){
+    const v=inp.value.trim().toLowerCase();
+    if(v && !q.themes.includes(v)){
+      q.themes.push(v);
+      if(!state.themes.find(x=>x.name===v))
+        state.themes.push({name:v,color:AUTO_COLORS[state.themes.length%AUTO_COLORS.length]});
+      container.insertBefore(themeChip(v,q),addBtn);
+    }
+    inp.remove(); buildFilterOptions(); updateStats();
+  }
+  inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter") commit(); if(ev.key==="Escape") inp.remove(); });
+  inp.addEventListener("blur",commit);
+  inp.addEventListener("click",ev=>ev.stopPropagation());
+}
+function toggleNote(row,q){
+  const ta=row.querySelector(".qnotes");
+  ta.classList.toggle("hidden");
+  if(!ta.classList.contains("hidden")) ta.querySelector("textarea").focus();
+}
+function refreshRow(el,q){ /* noop placeholder for parity */ }
+function selectQuote(id){
+  state.selectedId=id;
+  document.querySelectorAll(".qrow").forEach(r=>r.classList.toggle("sel",Number(r.dataset.id)===id));
+  renderContext(id);
+}
+document.getElementById("prevBtn").addEventListener("click",()=>{ if(state.page>0){ state.page--; renderTable(); } });
+document.getElementById("nextBtn").addEventListener("click",()=>{
+  const pages=Math.ceil(state.filtered.length/state.perPage);
+  if(state.page<pages-1){ state.page++; renderTable(); }
+});
+
+/* ---------- context pane ---------- */
+function renderContext(id){
+  const q=state.records.find(x=>x.id===id);
+  const box=document.getElementById("ctxScroll");
+  if(!q){ box.innerHTML='<div class="ctx-none">select a line</div>'; return; }
+  const grp=q.episode||q.chapter||"all";
+  const epLines=state.byEpisode[grp]||[];
+  const idx=epLines.findIndex(x=>x.id===id);
+  const from=Math.max(0,idx-12), to=Math.min(epLines.length,idx+12);
+  document.getElementById("ctxMeta").textContent=grp+(q.ep_title?" "+q.ep_title:"")+" · line "+(idx+1)+" of "+epLines.length+" lines";
+  let html='<div class="ctx-ep">'+esc(grp)+(q.ep_title?" — "+esc(q.ep_title):"")+'</div>';
+  if(q.scene) html+='<div class="ctx-scene">['+esc(q.scene)+']</div>';
+  for(let i=from;i<to;i++){
+    const r=epLines[i];
+    html+='<div class="ctx-line'+(r.id===id?" g cur":"")+'">'+esc(r.quote)+'</div>';
+  }
+  box.innerHTML=html;
+  const cur=box.querySelector(".cur");
+  if(cur) cur.scrollIntoView({block:"center"});
+}
+
+/* ---------- stats ---------- */
+function updateStats(){
+  const n=state.records.length;
+  const mof=state.records.filter(q=>q.mof).length;
+  const open=state.records.filter(q=>q.open).length;
+  const both=state.records.filter(q=>q.mof&&q.open).length;
+  const tagged=state.records.filter(q=>q.themes.length||q.tone||q.notes||q.mof||q.open).length;
+  document.getElementById("statBadge").textContent=n+" records · "+tagged+" tagged";
+  document.getElementById("axisBadge").textContent="A "+mof+" · B "+open+" · A∧B "+both;
+  const th={};
+  state.records.forEach(q=>q.themes.forEach(t=>th[t]=(th[t]||0)+1));
+  const top=Object.entries(th).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>esc(k)+" "+v).join(" · ");
+  document.getElementById("statbar").innerHTML=top?("top themes: "+top):"";
+}
+
+/* ---------- themes manager ---------- */
+document.getElementById("themesBtn").addEventListener("click",()=>{ renderThemeManager(); document.getElementById("themesModal").classList.add("open"); });
+document.getElementById("closeThemes").addEventListener("click",()=>document.getElementById("themesModal").classList.remove("open"));
+document.getElementById("themesModal").addEventListener("click",e=>{ if(e.target.id==="themesModal") e.target.classList.remove("open"); });
+document.getElementById("addThemeBtn").addEventListener("click",()=>{
+  const name=document.getElementById("newThemeName").value.trim().toLowerCase();
+  if(name && !state.themes.find(t=>t.name===name)){
+    state.themes.push({name,color:document.getElementById("newThemeColor").value});
+    renderThemeManager(); buildFilterOptions();
+  }
+  document.getElementById("newThemeName").value="";
+});
+function renderThemeManager(){
+  const box=document.getElementById("themeRows");
+  box.innerHTML="";
+  state.themes.forEach((t,i)=>{
+    const row=document.createElement("div"); row.className="theme-row";
+    const nm=document.createElement("input"); nm.type="text"; nm.value=t.name;
+    nm.addEventListener("change",()=>{
+      const old=t.name; t.name=nm.value.trim().toLowerCase();
+      state.records.forEach(q=>{ q.themes=q.themes.map(x=>x===old?t.name:x); });
+      buildFilterOptions(); renderTable();
+    });
+    const col=document.createElement("input"); col.type="color"; col.value=t.color;
+    col.addEventListener("change",()=>{ t.color=col.value; renderTable(); });
+    const del=document.createElement("button"); del.className="ak-button"; del.textContent="Remove";
+    del.addEventListener("click",()=>{
+      state.records.forEach(q=>{ q.themes=q.themes.filter(x=>x!==t.name); });
+      state.themes.splice(i,1); renderThemeManager(); buildFilterOptions(); renderTable(); updateStats();
+    });
+    row.appendChild(nm); row.appendChild(col); row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+/* ---------- load / export ---------- */
+document.getElementById("loadDataBtn").addEventListener("click",()=>document.getElementById("dataFile").click());
+document.getElementById("dataFile").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  f.text().then(t=>loadData(t,f.name));
+  e.target.value="";
+});
+document.getElementById("loadThemesBtn").addEventListener("click",()=>document.getElementById("themesFile").click());
+document.getElementById("themesFile").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  f.text().then(t=>{
+    const o=JSON.parse(t);
+    (o.themes||o).forEach?.(x=>{ if(x.name && !state.themes.find(t2=>t2.name===x.name)) state.themes.push({name:x.name,color:x.color||"#eef0f3"}); });
+    buildFilterOptions(); renderThemeManager();
+  });
+  e.target.value="";
+});
+document.getElementById("exportDataBtn").addEventListener("click",openExportData);
+document.getElementById("exportThemesBtn").addEventListener("click",openExportThemes);
+document.getElementById("closeModal").addEventListener("click",()=>document.getElementById("exportModal").classList.remove("open"));
+document.getElementById("exportModal").addEventListener("click",e=>{ if(e.target.id==="exportModal") e.target.classList.remove("open"); });
+document.getElementById("selectAllBtn").addEventListener("click",()=>{ const t=document.getElementById("exportText"); t.focus(); t.select(); });
+document.getElementById("copyBtn").addEventListener("click",()=>{
+  const t=document.getElementById("exportText"); t.focus(); t.select();
+  let ok=false; try{ ok=document.execCommand("copy"); }catch(e){}
+  document.getElementById("copyBtn").textContent=ok?"Copied ✓":"Press Ctrl/Cmd+C";
+  setTimeout(()=>{ document.getElementById("copyBtn").textContent="Copy"; },1500);
+});
+function openExportData(){
+  const lines=state.records.map(q=>JSON.stringify({
+    id:q.id, quote:q.quote, season:q.season, episode:q.episode, ep_title:q.ep_title,
+    scene:q.scene, speaker:q.speaker, tone:q.tone, themes:q.themes,
+    addressee:q.addressee, usable_when:q.usable_when, type:q.type,
+    notes:q.notes, muted:q.muted, mof:q.mof, open:q.open
+  }));
+  document.getElementById("exportTitle").textContent="Export annotations (JSONL)";
+  document.getElementById("exportText").value=lines.join("\n");
+  document.getElementById("exportModal").classList.add("open");
+}
+function openExportThemes(){
+  document.getElementById("exportTitle").textContent="Export themes (JSON)";
+  document.getElementById("exportText").value=JSON.stringify({themes:state.themes},null,2);
+  document.getElementById("exportModal").classList.add("open");
+}
+
+/* ---------- util ---------- */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function escAttr(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+</script>
+</body>
+</html>
