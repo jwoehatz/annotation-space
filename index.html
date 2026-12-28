@@ -240,12 +240,13 @@
       <div class="sync-row"><label>Token</label><input id="syncToken" type="password" placeholder="ghp_… (fine-grained, contents:write on that repo only)"></div>
       <div class="sync-note">
         <b>Setup (2 minutes):</b><br>
-        1. Create a <b>private</b> repo on GitHub, e.g. <code>annotation-data</code>.<br>
-        2. Create a fine-grained token: Settings → Developer settings → Personal access tokens → Fine-grained tokens. Scope it to <b>only that repo</b> with <b>Contents: Read and write</b>. Nothing else.<br>
-        3. Paste repo as <code>yourname/annotation-data</code>, path <code>annotations.json</code>, branch <code>main</code>, and the token.<br>
-        4. Press <b>Save &amp; test</b>, then <b>Push now</b>. After that, edits auto-push (debounced) while the tab is open.
+        The repo is prefilled with the default datastore. You only need a token:<br>
+        1. Create a fine-grained token: Settings → Developer settings → Personal access tokens → Fine-grained tokens.<br>
+        2. Scope it to <b>only</b> <code id="syncRepoHint">jwoehatz/annotation-data</code> with <b>Contents: Read and write</b>. Nothing else.<br>
+        3. Paste the token above, press <b>Save &amp; test</b>, then <b>Push now</b>. After that, edits auto-push (debounced) while the tab is open.<br>
+        <span style="color:var(--muted)">Using a different repo? Just edit the Repo field — or <a href="#" id="syncResetLink">reset to the default</a>.</span>
       </div>
-      <div class="sync-status" id="syncStatus">Not configured.</div>
+      <div class="sync-status" id="syncStatus">Default datastore ready — paste a token to connect.</div>
     </div>
     <div class="modal-foot">
       <button class="ak-button" id="syncPullBtn">Pull from repo</button>
@@ -711,8 +712,11 @@ function escAttr(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
 
 /* ================= GitHub sync ================= */
 const SYNC_KEY = "annotationSpace.sync";
+/* Default datastore. Prefilled so a fresh browser only needs a token pasted in.
+   The repo is private — this name is public in the page source, but its contents are not. */
+const DEFAULT_SYNC = { repo:"jwoehatz/annotation-data", path:"annotations.json", branch:"main" };
 const sync = {
-  cfg: { repo:"", path:"annotations.json", branch:"main", token:"" },
+  cfg: Object.assign({ token:"" }, DEFAULT_SYNC),
   sha: null,          // blob sha of the file we last read/wrote
   timer: null,
   dirty: false,
@@ -738,6 +742,16 @@ function saveSyncCfg(){
   sync.cfg.token  = document.getElementById("syncToken").value.trim();
   localStorage.setItem(SYNC_KEY, JSON.stringify(sync.cfg));
   updateSyncDot();
+}
+function resetSyncCfg(){
+  sync.cfg = Object.assign({ token:"" }, DEFAULT_SYNC);
+  localStorage.removeItem(SYNC_KEY);
+  document.getElementById("syncRepo").value = sync.cfg.repo;
+  document.getElementById("syncPath").value = sync.cfg.path;
+  document.getElementById("syncBranch").value = sync.cfg.branch;
+  document.getElementById("syncToken").value = "";
+  updateSyncDot();
+  setStatus("Reset to the default datastore. Paste a token to connect.", "");
 }
 function syncConfigured(){
   return !!(sync.cfg.repo && sync.cfg.token && sync.cfg.repo.includes("/"));
@@ -904,7 +918,7 @@ async function pushNow(auto){
   return serialize(()=>doPush(auto));
 }
 async function doPush(auto){
-  if(!syncConfigured()){ if(!auto) setStatus("Not configured — fill in repo and token first.", "err"); return; }
+  if(!syncConfigured()){ if(!auto) setStatus("No token yet — open Sync and paste a fine-grained token for the default repo.", "err"); return; }
   if(!state.records.length){ if(!auto) setStatus("Nothing to push — load a corpus first.", "err"); return; }
   setStatus(auto ? "Auto-saving…" : "Pushing…", "busy");
   try{
@@ -940,7 +954,7 @@ async function pullNow(){
   return serialize(doPull);
 }
 async function doPull(){
-  if(!syncConfigured()){ setStatus("Not configured — fill in repo and token first.", "err"); return; }
+  if(!syncConfigured()){ setStatus("No token yet — open Sync and paste a fine-grained token for the default repo.", "err"); return; }
   setStatus("Pulling…", "busy");
   try{
     const existing = await ghGet();
@@ -991,6 +1005,7 @@ document.getElementById("syncModal").addEventListener("click",e=>{ if(e.target.i
 document.getElementById("syncTestBtn").addEventListener("click",testSync);
 document.getElementById("syncPushBtn").addEventListener("click",()=>{ saveSyncCfg(); pushNow(false); });
 document.getElementById("syncPullBtn").addEventListener("click",()=>{ saveSyncCfg(); pullNow(); });
+document.getElementById("syncResetLink").addEventListener("click",e=>{ e.preventDefault(); resetSyncCfg(); });
 ["syncRepo","syncPath","syncBranch","syncToken"].forEach(id=>{
   document.getElementById(id).addEventListener("change",saveSyncCfg);
 });

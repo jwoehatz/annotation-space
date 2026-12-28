@@ -28,13 +28,16 @@ A `sample-data.jsonl` is included so you can try the flow immediately.
 ## Sync to a private GitHub repo
 
 Annotations live in the tab until you export them. To make them survive closing the tab,
-click **Sync** and point it at a **private** GitHub repo:
+click **Sync**. The repo is **prefilled with a default private datastore**, so you only
+need a token:
 
-1. Create a private repo, e.g. `annotation-data`.
-2. Create a fine-grained token: Settings → Developer settings → Personal access tokens →
-   Fine-grained tokens. Scope it to **only that repo** with **Contents: Read and write**.
-3. In the Sync dialog: repo `yourname/annotation-data`, path `annotations.json`, branch
-   `main`, paste the token. **Save & test**, then **Push now**.
+1. Create a fine-grained token: Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens. Scope it to **only** `jwoehatz/annotation-data` with
+   **Contents: Read and write**. Nothing else.
+2. Paste the token in the Sync dialog. **Save & test**, then **Push now**.
+
+Want your own repo instead? Edit the Repo field — or click **reset to the default** to come
+back.
 
 After that, every edit auto-saves (debounced — 4s for small corpora, up to 20s for large
 ones). **Pull from repo** restores your work on any machine.
